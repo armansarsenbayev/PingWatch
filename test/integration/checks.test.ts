@@ -1,11 +1,13 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { monitors, users } from '../../src/db/schema.js';
+import { checks, monitors, users } from '../../src/db/schema.js';
+import { createHttpChecker } from '../../src/modules/checks/http-checker.js';
+import { createCheckProcessor } from '../../src/modules/checks/processor.js';
 import { createScheduler } from '../../src/modules/checks/scheduler.js';
 import { createTestApp, resetState, type TestContext } from '../helpers.js';
 import { demoRoutes, startTestServer } from '../test-server.js';
 
-describe('scheduler', () => {
+describe('scheduler and worker', () => {
   let ctx: TestContext;
   let server: Awaited<ReturnType<typeof startTestServer>>;
   let userId: string;
@@ -60,6 +62,46 @@ describe('scheduler', () => {
       const [countA, countB] = await Promise.all([a.tick(), b.tick()]);
       expect(countA + countB).toBe(30);
       expect(await ctx.checksQueue.getWaitingCount()).toBe(30);
+    });
+  });
+
+  describe('check processor', () => {
+    const processor = () =>
+      createCheckProcessor(
+        ctx.db,
+        createHttpChecker({ resolve: async () => ['127.0.0.1'], allowPrivate: true }),
+      );
+
+    it('stores an up result and updates the monitor', async () => {
+      const m = await insertMonitor();
+      const result = await processor()({ monitorId: m.id, scheduledFor: new Date().toISOString() });
+      expect(result?.isUp).toBe(true);
+
+      const rows = await ctx.db.select().from(checks).where(eq(checks.monitorId, m.id));
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ isUp: true, statusCode: 200 });
+
+      const after = await ctx.db.query.monitors.findFirst({ where: eq(monitors.id, m.id) });
+      expect(after).toMatchObject({ lastStatus: 'up', consecutiveSuccesses: 1 });
+    });
+
+    it('counts consecutive failures', async () => {
+      const m = await insertMonitor({ url: `${server.url}/error` });
+      const run = processor();
+      for (let i = 0; i < 3; i++) {
+        await run({ monitorId: m.id, scheduledFor: new Date().toISOString() });
+      }
+      const after = await ctx.db.query.monitors.findFirst({ where: eq(monitors.id, m.id) });
+      expect(after).toMatchObject({
+        lastStatus: 'down',
+        consecutiveFailures: 3,
+        consecutiveSuccesses: 0,
+      });
+    });
+
+    it('skips a monitor that was paused after being queued', async () => {
+      const m = await insertMonitor({ isPaused: true });
+      expect(await processor()({ monitorId: m.id, scheduledFor: '' })).toBeNull();
     });
   });
 });
