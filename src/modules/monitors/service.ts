@@ -1,6 +1,6 @@
 import { and, count, desc, eq, lt } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { checks, monitors, users, type Monitor } from '../../db/schema.js';
+import { checks, incidents, monitors, users, type Monitor } from '../../db/schema.js';
 import { errors } from '../../lib/errors.js';
 import type { ChecksQueue } from '../checks/queue.js';
 import { assertSafeTarget, type TargetPolicy } from '../checks/ssrf-guard.js';
@@ -123,6 +123,24 @@ export function createMonitorsService(db: Db, options: MonitorsServiceOptions) {
           statusCode: c.statusCode,
           latencyMs: c.latencyMs,
           error: c.error,
+        })),
+      };
+    },
+
+    async listIncidents(userId: string, id: string) {
+      await findOwned(userId, id);
+      const rows = await db
+        .select()
+        .from(incidents)
+        .where(eq(incidents.monitorId, id))
+        .orderBy(desc(incidents.startedAt))
+        .limit(50);
+      return {
+        items: rows.map((i) => ({
+          id: i.id,
+          startedAt: i.startedAt.toISOString(),
+          resolvedAt: i.resolvedAt?.toISOString() ?? null,
+          cause: i.cause,
         })),
       };
     },

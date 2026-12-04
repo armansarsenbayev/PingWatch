@@ -17,11 +17,12 @@ export interface AuthServiceOptions {
   refreshTokenTtlDays: number;
 }
 
-export type PublicUser = Pick<User, 'id' | 'email' | 'createdAt'>;
+export type PublicUser = Pick<User, 'id' | 'email' | 'telegramChatId' | 'createdAt'>;
 
 const toPublicUser = (user: User): PublicUser => ({
   id: user.id,
   email: user.email,
+  telegramChatId: user.telegramChatId,
   createdAt: user.createdAt,
 });
 
@@ -95,6 +96,12 @@ export function createAuthService(db: Db, options: AuthServiceOptions) {
         .update(refreshTokens)
         .set({ revokedAt: new Date() })
         .where(and(eq(refreshTokens.tokenHash, hashToken(token)), isNull(refreshTokens.revokedAt)));
+    },
+
+    async updateProfile(id: string, patch: { telegramChatId: string | null }) {
+      const [user] = await db.update(users).set(patch).where(eq(users.id, id)).returning();
+      if (!user) throw errors.unauthorized();
+      return toPublicUser(user);
     },
 
     async getUser(id: string): Promise<PublicUser> {

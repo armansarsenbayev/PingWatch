@@ -13,6 +13,8 @@ import { registerAuth } from './lib/auth.js';
 import { registerDocs } from './lib/docs.js';
 import { registerErrorHandler } from './lib/error-handler.js';
 import { loggerOptions } from './lib/logger.js';
+import { alertRoutes } from './modules/alerts/routes.js';
+import type { TelegramClient } from './modules/alerts/telegram.js';
 import { authRoutes } from './modules/auth/routes.js';
 import { createAuthService } from './modules/auth/service.js';
 import type { ChecksQueue } from './modules/checks/queue.js';
@@ -25,6 +27,8 @@ export interface AppDeps {
   db: Db;
   redis: Redis;
   checksQueue: ChecksQueue;
+  /** null when TELEGRAM_BOT_TOKEN is not set. */
+  telegram?: TelegramClient | null;
   readinessChecks?: ReadinessCheck[];
   /** DNS resolver for the SSRF guard; tests pass a fake one. */
   resolve?: Resolver;
@@ -83,6 +87,11 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     checksQueue: deps.checksQueue,
   });
   await app.register(monitorRoutes, { prefix: '/api/v1', monitorsService });
+  await app.register(alertRoutes, {
+    prefix: '/api/v1',
+    db: deps.db,
+    telegram: deps.telegram ?? null,
+  });
 
   return app;
 }

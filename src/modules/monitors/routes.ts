@@ -4,6 +4,7 @@ import {
   checkListSchema,
   checksQuerySchema,
   createMonitorSchema,
+  incidentListSchema,
   listQuerySchema,
   manualCheckSchema,
   monitorListSchema,
@@ -81,6 +82,12 @@ export const monitorRoutes: FastifyPluginAsyncZod<MonitorRoutesOptions> = async 
         request.query.limit,
         request.query.before,
       ),
+  );
+
+  app.get(
+    '/monitors/:id/incidents',
+    { schema: { ...docs, params: monitorParamsSchema, response: { 200: incidentListSchema } } },
+    async (request) => service.listIncidents(request.user.sub, request.params.id),
   );
 
   app.post(

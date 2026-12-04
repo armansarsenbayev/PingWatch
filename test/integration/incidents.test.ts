@@ -26,7 +26,10 @@ describe('incidents and alerts', () => {
 
   beforeAll(async () => {
     telegram = await startFakeTelegram();
-    ctx = await createTestApp();
+    ctx = await createTestApp(
+      undefined,
+      createTelegramClient({ token: 'T', apiUrl: telegram.url }),
+    );
     alertsQueue = createAlertsQueue(ctx.redis);
   });
   afterAll(async () => {
@@ -120,5 +123,71 @@ describe('incidents and alerts', () => {
     );
     expect(await processAlert(job!.data)).toBe('no_chat_linked');
     expect(telegram.sent).toHaveLength(0);
+  });
+});
+
+describe('alerts API', () => {
+  let ctx: TestContext;
+  let telegram: Awaited<ReturnType<typeof startFakeTelegram>>;
+  let token: string;
+
+  beforeAll(async () => {
+    telegram = await startFakeTelegram();
+    ctx = await createTestApp(
+      undefined,
+      createTelegramClient({ token: 'T', apiUrl: telegram.url }),
+    );
+  });
+  afterAll(async () => {
+    await ctx.close();
+    await telegram.close();
+  });
+  beforeEach(async () => {
+    await resetState(ctx);
+    telegram.sent.length = 0;
+    const credentials = { email: 'owner@example.com', password: 'correct-horse-battery' };
+    await ctx.app.inject({ method: 'POST', url: '/api/v1/auth/register', payload: credentials });
+    const login = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      payload: credentials,
+    });
+    token = login.json<{ accessToken: string }>().accessToken;
+  });
+
+  const call = (method: 'GET' | 'POST' | 'PATCH', url: string, payload?: object) =>
+    ctx.app.inject({
+      method,
+      url: `/api/v1${url}`,
+      headers: { authorization: `Bearer ${token}` },
+      ...(payload && { payload }),
+    });
+
+  it('links a Telegram chat and sends a test alert', async () => {
+    expect((await call('POST', '/alerts/test')).statusCode).toBe(409);
+
+    const patched = await call('PATCH', '/me', { telegramChatId: '-100123' });
+    expect(patched.statusCode).toBe(200);
+    expect(patched.json()).toMatchObject({ user: { telegramChatId: '-100123' } });
+
+    const res = await call('POST', '/alerts/test');
+    expect(res.statusCode).toBe(200);
+    expect(telegram.sent[0]).toMatchObject({ chat_id: '-100123' });
+  });
+
+  it('rejects a chat id that is not a number', async () => {
+    expect((await call('PATCH', '/me', { telegramChatId: '@mychannel' })).statusCode).toBe(400);
+  });
+
+  it('lists incidents of a monitor', async () => {
+    const created = await call('POST', '/monitors', {
+      name: 'Example',
+      url: 'https://example.com',
+    });
+    const id = created.json<{ id: string }>().id;
+    await ctx.db.insert(incidents).values({ monitorId: id, cause: 'timeout' });
+    const res = await call('GET', `/monitors/${id}/incidents`);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ items: [{ cause: 'timeout', resolvedAt: null }] });
   });
 });

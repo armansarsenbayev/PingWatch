@@ -3,17 +3,22 @@ import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { createDb } from './db/client.js';
 import { createRedis } from './lib/redis.js';
+import { createTelegramClient } from './modules/alerts/telegram.js';
 import { createChecksQueue } from './modules/checks/queue.js';
 
 const config = loadConfig();
 const { db, pool } = createDb(config.DATABASE_URL);
 const redis = createRedis(config.REDIS_URL);
 const checksQueue = createChecksQueue(redis);
+const telegram = config.TELEGRAM_BOT_TOKEN
+  ? createTelegramClient({ token: config.TELEGRAM_BOT_TOKEN, apiUrl: config.TELEGRAM_API_URL })
+  : null;
 
 const app = await buildApp(config, {
   db,
   redis,
   checksQueue,
+  telegram,
   readinessChecks: [
     { name: 'postgres', check: async () => void (await db.execute(sql`select 1`)) },
     { name: 'redis', check: async () => void (await redis.ping()) },

@@ -15,7 +15,16 @@ export const refreshSchema = z.object({
 export const userSchema = z.object({
   id: z.uuid(),
   email: z.email(),
+  telegramChatId: z.string().nullable(),
   createdAt: z.iso.datetime({ offset: true }),
+});
+
+export const updateProfileSchema = z.object({
+  // Telegram chat ids are integers; group chats are negative.
+  telegramChatId: z
+    .string()
+    .regex(/^-?\d{1,20}$/, 'must be a numeric Telegram chat id')
+    .nullable(),
 });
 
 export const tokenPairSchema = z.object({

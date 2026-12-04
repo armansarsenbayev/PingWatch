@@ -1,7 +1,13 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import type { AuthService } from './service.js';
-import { credentialsSchema, refreshSchema, tokenPairSchema, userSchema } from './schemas.js';
+import {
+  credentialsSchema,
+  refreshSchema,
+  tokenPairSchema,
+  updateProfileSchema,
+  userSchema,
+} from './schemas.js';
 
 export interface AuthRoutesOptions {
   authService: AuthService;
@@ -74,6 +80,23 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRoutesOptions> = async (app, 
     },
     async (request) => {
       const user = await authService.getUser(request.user.sub);
+      return { user: { ...user, createdAt: user.createdAt.toISOString() } };
+    },
+  );
+
+  app.patch(
+    '/me',
+    {
+      onRequest: [app.authenticate],
+      schema: {
+        tags: ['auth'],
+        security: [{ bearerAuth: [] }],
+        body: updateProfileSchema,
+        response: { 200: z.object({ user: userSchema }) },
+      },
+    },
+    async (request) => {
+      const user = await authService.updateProfile(request.user.sub, request.body);
       return { user: { ...user, createdAt: user.createdAt.toISOString() } };
     },
   );

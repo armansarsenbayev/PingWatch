@@ -30,6 +30,18 @@ Interactive docs: http://localhost:3000/docs (generated from the request schemas
 Monitor URLs are checked against SSRF: only http and https on ports 80, 443 and 8080,
 and the host must not resolve to a private, loopback, link-local or reserved address.
 
+## How checks and alerts work
+
+1. The **scheduler** picks due monitors every 5 s with `FOR UPDATE SKIP LOCKED` and queues one
+   job per monitor in BullMQ. Job ids are deterministic, so a check is never queued twice.
+2. The **worker** calls the URL (timeout, expected status, optional keyword, up to 3 redirects,
+   SSRF checks on every hop and every socket) and stores the result.
+3. **3 failures in a row open an incident, 2 successes in a row resolve it.** Each change queues
+   an alert job; the worker sends it to Telegram with up to 5 retries and exponential backoff.
+
+Telegram alerts need `TELEGRAM_BOT_TOKEN` (create a bot with @BotFather). Without it incidents are
+still recorded, only the messages are skipped.
+
 ## Development
 
 ```bash

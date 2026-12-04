@@ -72,6 +72,17 @@ export const checkSchema = z.object({
 
 export const checkListSchema = z.object({ items: z.array(checkSchema) });
 
+export const incidentListSchema = z.object({
+  items: z.array(
+    z.object({
+      id: z.uuid(),
+      startedAt: z.iso.datetime({ offset: true }),
+      resolvedAt: z.iso.datetime({ offset: true }).nullable(),
+      cause: z.string().nullable(),
+    }),
+  ),
+});
+
 export const manualCheckSchema = z.object({ jobId: z.string() });
 
 export type CreateMonitorInput = z.infer<typeof createMonitorSchema>;

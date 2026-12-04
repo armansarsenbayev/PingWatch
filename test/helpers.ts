@@ -6,6 +6,7 @@ import { buildApp } from '../src/app.js';
 import type { Config } from '../src/config.js';
 import { createDb, type Db } from '../src/db/client.js';
 import { createRedis } from '../src/lib/redis.js';
+import type { TelegramClient } from '../src/modules/alerts/telegram.js';
 import { createChecksQueue, type ChecksQueue } from '../src/modules/checks/queue.js';
 import type { Resolver } from '../src/modules/checks/ssrf-guard.js';
 import type { ReadinessCheck } from '../src/routes/health.js';
@@ -41,7 +42,10 @@ export const fakeResolver: Resolver = async (hostname) =>
   hostname.endsWith('.internal.test') ? ['10.0.0.5'] : ['93.184.215.14'];
 
 /** Builds the real app on the integration database and Redis. */
-export async function createTestApp(readinessChecks?: ReadinessCheck[]): Promise<TestContext> {
+export async function createTestApp(
+  readinessChecks?: ReadinessCheck[],
+  telegram?: TelegramClient,
+): Promise<TestContext> {
   const databaseUrl = inject('databaseUrl');
   const redisUrl = inject('redisUrl');
   const { db, pool } = createDb(databaseUrl);
@@ -49,7 +53,14 @@ export async function createTestApp(readinessChecks?: ReadinessCheck[]): Promise
   const checksQueue = createChecksQueue(redis);
   const app = await buildApp(
     { ...testConfig, DATABASE_URL: databaseUrl, REDIS_URL: redisUrl },
-    { db, redis, checksQueue, resolve: fakeResolver, ...(readinessChecks && { readinessChecks }) },
+    {
+      db,
+      redis,
+      checksQueue,
+      telegram: telegram ?? null,
+      resolve: fakeResolver,
+      ...(readinessChecks && { readinessChecks }),
+    },
   );
   return {
     app,
