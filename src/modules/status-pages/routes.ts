@@ -1,6 +1,10 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
+import { renderStatusPage } from './html.js';
 import {
+  publicParamsSchema,
+  publicQuerySchema,
+  publicStatusSchema,
   statusPageBodySchema,
   statusPageParamsSchema,
   statusPageSchema,
@@ -59,6 +63,33 @@ export const statusPageRoutes: FastifyPluginAsyncZod<StatusPageRoutesOptions> = 
     async (request, reply) => {
       await service.remove(request.user.sub, request.params.id);
       return reply.code(204).send(null);
+    },
+  );
+};
+
+/** Public endpoint /status/:slug: JSON for machines, HTML for browsers. */
+export const publicStatusRoutes: FastifyPluginAsyncZod<StatusPageRoutesOptions> = async (
+  app,
+  opts,
+) => {
+  app.get(
+    '/status/:slug',
+    {
+      schema: {
+        tags: ['status pages'],
+        params: publicParamsSchema,
+        querystring: publicQuerySchema,
+        response: { 200: z.union([publicStatusSchema, z.string()]) },
+      },
+    },
+    async (request, reply) => {
+      const data = await opts.statusPagesService.getPublic(request.params.slug);
+      void reply.header('cache-control', 'public, max-age=30');
+      const wantsHtml =
+        request.query.format === 'html' ||
+        (request.query.format === undefined && request.headers.accept?.includes('text/html'));
+      if (wantsHtml) return reply.type('text/html; charset=utf-8').send(renderStatusPage(data));
+      return data;
     },
   );
 };

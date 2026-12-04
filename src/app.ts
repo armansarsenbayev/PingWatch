@@ -22,7 +22,7 @@ import { systemResolver, type Resolver } from './modules/checks/ssrf-guard.js';
 import { monitorRoutes } from './modules/monitors/routes.js';
 import { createMonitorsService } from './modules/monitors/service.js';
 import { createStatsService } from './modules/stats/service.js';
-import { statusPageRoutes } from './modules/status-pages/routes.js';
+import { publicStatusRoutes, statusPageRoutes } from './modules/status-pages/routes.js';
 import { createStatusPagesService } from './modules/status-pages/service.js';
 import { healthRoutes, type ReadinessCheck } from './routes/health.js';
 
@@ -96,6 +96,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   });
   const statusPagesService = createStatusPagesService(deps.db, deps.redis);
   await app.register(statusPageRoutes, { prefix: '/api/v1', statusPagesService });
+  await app.register(publicStatusRoutes, { statusPagesService });
 
   await app.register(alertRoutes, {
     prefix: '/api/v1',

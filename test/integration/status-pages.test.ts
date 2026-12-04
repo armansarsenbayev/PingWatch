@@ -1,4 +1,6 @@
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { checkStatsHourly, monitors } from '../../src/db/schema.js';
 import { createTestApp, resetState, type TestContext } from '../helpers.js';
 
 describe('status pages', () => {
@@ -79,5 +81,64 @@ describe('status pages', () => {
     );
     expect(res.statusCode).toBe(422);
     expect(res.json()).toMatchObject({ code: 'unknown_monitors' });
+  });
+
+  it('serves public JSON without login and without monitor URLs', async () => {
+    await createPage();
+    await ctx.db.update(monitors).set({ lastStatus: 'up' }).where(eq(monitors.id, webId));
+    await ctx.db.update(monitors).set({ lastStatus: 'down' }).where(eq(monitors.id, apiId));
+    await ctx.db.insert(checkStatsHourly).values({
+      monitorId: webId,
+      hour: new Date(Date.now() - 3600 * 1000),
+      total: 200,
+      failures: 1,
+    });
+
+    const res = await ctx.app.inject({ method: 'GET', url: '/status/acme' });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['cache-control']).toBe('public, max-age=30');
+    expect(res.json()).toMatchObject({
+      title: 'Acme status',
+      overall: 'degraded',
+      monitors: [
+        { name: 'Website', status: 'up', uptime24h: 99.5, uptime30d: 99.5 },
+        { name: 'Public API', status: 'down', uptime24h: null },
+      ],
+    });
+    expect(res.body).not.toContain('secret-internal-name');
+  });
+
+  it('renders HTML for browsers and escapes the title', async () => {
+    await createPage({ title: '<Acme & Co>' });
+    const res = await ctx.app.inject({
+      method: 'GET',
+      url: '/status/acme',
+      headers: { accept: 'text/html' },
+    });
+    expect(res.headers['content-type']).toContain('text/html');
+    expect(res.body).toContain('<h1>&lt;Acme &amp; Co&gt;</h1>');
+    expect(res.body).toContain('Website');
+  });
+
+  it('caches the public page and clears the cache when the page changes', async () => {
+    const id = (await createPage()).json<{ id: string }>().id;
+    await ctx.app.inject({ method: 'GET', url: '/status/acme' });
+
+    // A status change alone is served from cache for up to 30 s...
+    await ctx.db.update(monitors).set({ lastStatus: 'down' }).where(eq(monitors.id, webId));
+    const cached = await ctx.app.inject({ method: 'GET', url: '/status/acme' });
+    expect(cached.json<{ overall: string }>().overall).toBe('unknown');
+
+    // ...but editing the page drops the cache immediately.
+    await call('PATCH', `/status-pages/${id}`, { title: 'Acme' });
+    const fresh = await ctx.app.inject({ method: 'GET', url: '/status/acme' });
+    expect(fresh.json()).toMatchObject({ title: 'Acme', overall: 'down' });
+  });
+
+  it('returns 404 for an unknown slug and after deletion', async () => {
+    expect((await ctx.app.inject({ method: 'GET', url: '/status/nope' })).statusCode).toBe(404);
+    const id = (await createPage()).json<{ id: string }>().id;
+    expect((await call('DELETE', `/status-pages/${id}`)).statusCode).toBe(204);
+    expect((await ctx.app.inject({ method: 'GET', url: '/status/acme' })).statusCode).toBe(404);
   });
 });
