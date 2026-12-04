@@ -14,6 +14,8 @@ const BaseSchema = z.object({
     z.string().min(1).optional(),
   ),
   TELEGRAM_API_URL: z.url().default('https://api.telegram.org'),
+  // Prometheus scrapes this port; it is not published outside the internal network.
+  METRICS_PORT: z.coerce.number().int().min(1).max(65535).default(9100),
 });
 
 const ApiSchema = BaseSchema.extend({

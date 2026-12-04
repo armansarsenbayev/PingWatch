@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { createDb } from './db/client.js';
+import { createApiMetrics, createRegistry, startMetricsServer } from './lib/metrics.js';
 import { createRedis } from './lib/redis.js';
 import { createTelegramClient } from './modules/alerts/telegram.js';
 import { createChecksQueue } from './modules/checks/queue.js';
@@ -14,7 +15,11 @@ const telegram = config.TELEGRAM_BOT_TOKEN
   ? createTelegramClient({ token: config.TELEGRAM_BOT_TOKEN, apiUrl: config.TELEGRAM_API_URL })
   : null;
 
+const registry = createRegistry('api');
+const metricsServer = startMetricsServer(registry, config.METRICS_PORT);
+
 const app = await buildApp(config, {
+  metrics: createApiMetrics(registry),
   db,
   redis,
   checksQueue,
@@ -27,6 +32,7 @@ const app = await buildApp(config, {
 
 // Close connections after the server has stopped accepting requests.
 app.addHook('onClose', async () => {
+  metricsServer.close();
   await checksQueue.close();
   await Promise.all([pool.end(), redis.quit()]);
 });

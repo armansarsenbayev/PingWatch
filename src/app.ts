@@ -13,6 +13,7 @@ import { registerAuth } from './lib/auth.js';
 import { registerDocs } from './lib/docs.js';
 import { registerErrorHandler } from './lib/error-handler.js';
 import { loggerOptions } from './lib/logger.js';
+import type { ApiMetrics } from './lib/metrics.js';
 import { alertRoutes } from './modules/alerts/routes.js';
 import type { TelegramClient } from './modules/alerts/telegram.js';
 import { authRoutes } from './modules/auth/routes.js';
@@ -33,6 +34,7 @@ export interface AppDeps {
   /** null when TELEGRAM_BOT_TOKEN is not set. */
   telegram?: TelegramClient | null;
   readinessChecks?: ReadinessCheck[];
+  metrics?: ApiMetrics;
   /** DNS resolver for the SSRF guard; tests pass a fake one. */
   resolve?: Resolver;
 }
@@ -54,6 +56,21 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
   registerErrorHandler(app);
+
+  if (deps.metrics) {
+    const { httpDuration } = deps.metrics;
+    app.addHook('onResponse', async (request, reply) => {
+      httpDuration.observe(
+        {
+          method: request.method,
+          // The route pattern (/monitors/:id), never the raw URL: ids would explode cardinality.
+          route: request.routeOptions.url ?? 'unmatched',
+          status_code: String(reply.statusCode),
+        },
+        reply.elapsedTime / 1000,
+      );
+    });
+  }
 
   // Return the request id so a client can quote it when reporting a problem.
   app.addHook('onSend', async (request, reply) => {

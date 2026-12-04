@@ -23,6 +23,7 @@ export const testConfig: Config = {
   REFRESH_TOKEN_TTL_DAYS: 30,
   ALLOW_PRIVATE_TARGETS: false,
   TELEGRAM_API_URL: 'https://api.telegram.org',
+  METRICS_PORT: 9100,
 };
 
 export interface TestContext {
