@@ -8,6 +8,7 @@ import {
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 
@@ -95,7 +96,31 @@ export const checks = pgTable(
   (t) => [index('checks_monitor_checked_idx').on(t.monitorId, t.checkedAt.desc())],
 );
 
+/**
+ * A period when a monitor was down. resolved_at is NULL while it is still open;
+ * the partial unique index guarantees at most one open incident per monitor.
+ */
+export const incidents = pgTable(
+  'incidents',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    monitorId: uuid('monitor_id')
+      .notNull()
+      .references(() => monitors.id, { onDelete: 'cascade' }),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    cause: text('cause'),
+  },
+  (t) => [
+    uniqueIndex('incidents_one_open_per_monitor_idx')
+      .on(t.monitorId)
+      .where(sql`${t.resolvedAt} IS NULL`),
+    index('incidents_monitor_started_idx').on(t.monitorId, t.startedAt.desc()),
+  ],
+);
+
 export type User = typeof users.$inferSelect;
 export type RefreshToken = typeof refreshTokens.$inferSelect;
 export type Monitor = typeof monitors.$inferSelect;
 export type Check = typeof checks.$inferSelect;
+export type Incident = typeof incidents.$inferSelect;
