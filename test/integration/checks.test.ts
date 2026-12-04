@@ -105,3 +105,60 @@ describe('scheduler and worker', () => {
     });
   });
 });
+
+describe('manual checks and history API', () => {
+  let ctx: TestContext;
+  let token: string;
+  let monitorId: string;
+
+  beforeAll(async () => {
+    ctx = await createTestApp();
+  });
+  afterAll(async () => {
+    await ctx.close();
+  });
+  beforeEach(async () => {
+    await resetState(ctx);
+    await ctx.checksQueue.obliterate({ force: true });
+    const credentials = { email: 'owner@example.com', password: 'correct-horse-battery' };
+    await ctx.app.inject({ method: 'POST', url: '/api/v1/auth/register', payload: credentials });
+    const login = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      payload: credentials,
+    });
+    token = login.json<{ accessToken: string }>().accessToken;
+    const created = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/v1/monitors',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { name: 'Example', url: 'https://example.com' },
+    });
+    monitorId = created.json<{ id: string }>().id;
+  });
+
+  const call = (method: 'GET' | 'POST', url: string) =>
+    ctx.app.inject({ method, url: `/api/v1${url}`, headers: { authorization: `Bearer ${token}` } });
+
+  it('queues a manual check and limits it to one per 10 seconds', async () => {
+    const first = await call('POST', `/monitors/${monitorId}/check`);
+    expect(first.statusCode).toBe(202);
+    const { jobId } = first.json<{ jobId: string }>();
+    const job = await ctx.checksQueue.getJob(jobId);
+    expect(job?.data).toMatchObject({ monitorId, manual: true });
+
+    expect((await call('POST', `/monitors/${monitorId}/check`)).statusCode).toBe(429);
+  });
+
+  it('returns check history newest first', async () => {
+    const base = Date.now();
+    await ctx.db.insert(checks).values([
+      { monitorId, checkedAt: new Date(base - 2000), isUp: true, statusCode: 200, latencyMs: 40 },
+      { monitorId, checkedAt: new Date(base - 1000), isUp: false, statusCode: 500, latencyMs: 90 },
+    ]);
+    const res = await call('GET', `/monitors/${monitorId}/checks?limit=10`);
+    expect(res.statusCode).toBe(200);
+    const items = res.json<{ items: { isUp: boolean }[] }>().items;
+    expect(items.map((c) => c.isUp)).toEqual([false, true]);
+  });
+});

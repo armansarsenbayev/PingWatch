@@ -1,8 +1,11 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import {
+  checkListSchema,
+  checksQuerySchema,
   createMonitorSchema,
   listQuerySchema,
+  manualCheckSchema,
   monitorListSchema,
   monitorParamsSchema,
   monitorSchema,
@@ -59,6 +62,42 @@ export const monitorRoutes: FastifyPluginAsyncZod<MonitorRoutesOptions> = async 
       await service.remove(request.user.sub, request.params.id);
       return reply.code(204).send(null);
     },
+  );
+
+  app.get(
+    '/monitors/:id/checks',
+    {
+      schema: {
+        ...docs,
+        params: monitorParamsSchema,
+        querystring: checksQuerySchema,
+        response: { 200: checkListSchema },
+      },
+    },
+    async (request) =>
+      service.listChecks(
+        request.user.sub,
+        request.params.id,
+        request.query.limit,
+        request.query.before,
+      ),
+  );
+
+  app.post(
+    '/monitors/:id/check',
+    {
+      // One manual check per monitor every 10 seconds: the API must not become a load tool.
+      config: {
+        rateLimit: {
+          max: 1,
+          timeWindow: '10 seconds',
+          keyGenerator: (request) => `manual-check:${(request.params as { id: string }).id}`,
+        },
+      },
+      schema: { ...docs, params: monitorParamsSchema, response: { 202: manualCheckSchema } },
+    },
+    async (request, reply) =>
+      reply.code(202).send(await service.requestCheck(request.user.sub, request.params.id)),
   );
 
   app.post(

@@ -52,5 +52,38 @@ services:
     ports:
       - '3000:3000'
 
+  # Same image, different entry points: each process scales on its own.
+  scheduler:
+    build: .
+    command: ['node', 'dist/scheduler.js']
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: postgresql://pingwatch:${POSTGRES_PASSWORD}@postgres:5432/pingwatch
+      REDIS_URL: redis://redis:6379
+
+  worker:
+    build: .
+    command: ['node', 'dist/worker.js']
+    restart: unless-stopped
+    stop_grace_period: 40s # let running checks finish (max timeout is 30 s)
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: postgresql://pingwatch:${POSTGRES_PASSWORD}@postgres:5432/pingwatch
+      REDIS_URL: redis://redis:6379
+      CHECK_WORKER_CONCURRENCY: ${CHECK_WORKER_CONCURRENCY:-20}
+
 volumes:
   postgres_data:

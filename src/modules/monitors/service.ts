@@ -1,12 +1,14 @@
-import { and, count, desc, eq } from 'drizzle-orm';
+import { and, count, desc, eq, lt } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { monitors, users, type Monitor } from '../../db/schema.js';
+import { checks, monitors, users, type Monitor } from '../../db/schema.js';
 import { errors } from '../../lib/errors.js';
+import type { ChecksQueue } from '../checks/queue.js';
 import { assertSafeTarget, type TargetPolicy } from '../checks/ssrf-guard.js';
 import type { CreateMonitorInput, MonitorResponse, UpdateMonitorInput } from './schemas.js';
 
 export interface MonitorsServiceOptions extends TargetPolicy {
   maxPerUser: number;
+  checksQueue: ChecksQueue;
 }
 
 export const toMonitorResponse = (m: Monitor): MonitorResponse => ({
@@ -99,6 +101,42 @@ export function createMonitorsService(db: Db, options: MonitorsServiceOptions) {
         .where(owned(userId, id))
         .returning({ id: monitors.id });
       if (deleted.length === 0) throw errors.notFound('Monitor');
+    },
+
+    async listChecks(userId: string, id: string, limit: number, before?: string) {
+      await findOwned(userId, id);
+      const rows = await db
+        .select()
+        .from(checks)
+        .where(
+          and(
+            eq(checks.monitorId, id),
+            before ? lt(checks.checkedAt, new Date(before)) : undefined,
+          ),
+        )
+        .orderBy(desc(checks.checkedAt))
+        .limit(limit);
+      return {
+        items: rows.map((c) => ({
+          checkedAt: c.checkedAt.toISOString(),
+          isUp: c.isUp,
+          statusCode: c.statusCode,
+          latencyMs: c.latencyMs,
+          error: c.error,
+        })),
+      };
+    },
+
+    /** Queues an immediate check; the worker runs it like a scheduled one. */
+    async requestCheck(userId: string, id: string): Promise<{ jobId: string }> {
+      await findOwned(userId, id);
+      const now = new Date();
+      const job = await options.checksQueue.add(
+        'check',
+        { monitorId: id, scheduledFor: now.toISOString(), manual: true },
+        { jobId: `manual_${id}_${now.getTime()}` },
+      );
+      return { jobId: job.id! };
     },
 
     async setPaused(userId: string, id: string, paused: boolean): Promise<MonitorResponse> {

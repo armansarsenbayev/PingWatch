@@ -57,6 +57,23 @@ export const monitorListSchema = z.object({
   offset: z.number(),
 });
 
+export const checksQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(500).default(50),
+  before: z.iso.datetime({ offset: true }).optional(),
+});
+
+export const checkSchema = z.object({
+  checkedAt: z.iso.datetime({ offset: true }),
+  isUp: z.boolean(),
+  statusCode: z.number().nullable(),
+  latencyMs: z.number().nullable(),
+  error: z.string().nullable(),
+});
+
+export const checkListSchema = z.object({ items: z.array(checkSchema) });
+
+export const manualCheckSchema = z.object({ jobId: z.string() });
+
 export type CreateMonitorInput = z.infer<typeof createMonitorSchema>;
 export type UpdateMonitorInput = z.infer<typeof updateMonitorSchema>;
 export type MonitorResponse = z.infer<typeof monitorSchema>;

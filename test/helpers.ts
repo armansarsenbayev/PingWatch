@@ -48,7 +48,7 @@ export async function createTestApp(readinessChecks?: ReadinessCheck[]): Promise
   const checksQueue = createChecksQueue(redis);
   const app = await buildApp(
     { ...testConfig, DATABASE_URL: databaseUrl, REDIS_URL: redisUrl },
-    { db, redis, resolve: fakeResolver, ...(readinessChecks && { readinessChecks }) },
+    { db, redis, checksQueue, resolve: fakeResolver, ...(readinessChecks && { readinessChecks }) },
   );
   return {
     app,

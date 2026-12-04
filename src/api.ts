@@ -3,14 +3,17 @@ import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { createDb } from './db/client.js';
 import { createRedis } from './lib/redis.js';
+import { createChecksQueue } from './modules/checks/queue.js';
 
 const config = loadConfig();
 const { db, pool } = createDb(config.DATABASE_URL);
 const redis = createRedis(config.REDIS_URL);
+const checksQueue = createChecksQueue(redis);
 
 const app = await buildApp(config, {
   db,
   redis,
+  checksQueue,
   readinessChecks: [
     { name: 'postgres', check: async () => void (await db.execute(sql`select 1`)) },
     { name: 'redis', check: async () => void (await redis.ping()) },
@@ -19,6 +22,7 @@ const app = await buildApp(config, {
 
 // Close connections after the server has stopped accepting requests.
 app.addHook('onClose', async () => {
+  await checksQueue.close();
   await Promise.all([pool.end(), redis.quit()]);
 });
 
