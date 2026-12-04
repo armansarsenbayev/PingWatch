@@ -1,0 +1,36 @@
+groups:
+  - name: pingwatch
+    rules:
+      - alert: PingWatchProcessDown
+        expr: up{job="pingwatch"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: '{{ $labels.instance }} has not exposed metrics for 2 minutes'
+
+      - alert: SchedulerLagging
+        expr: max(pingwatch_scheduler_lag_seconds) > 60
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: 'Checks run more than 60 s late: scheduler or workers cannot keep up'
+
+      - alert: CheckQueueBacklog
+        expr: sum(pingwatch_queue_jobs{queue="checks", state="waiting"}) > 500
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: 'More than 500 checks are waiting: add workers or raise concurrency'
+
+      - alert: FailedJobsPilingUp
+        expr: sum by (queue) (pingwatch_queue_jobs{state="failed"}) > 100
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: 'More than 100 failed jobs in queue {{ $labels.queue }}'
+
+      - alert: AlertDeliveryFailing
+        expr: sum(increase(pingwatch_alerts_total{result="failed"}[15m])) > 5
+        labels: { severity: warning }
+        annotations:
+          summary: 'Telegram alerts keep failing: check the bot token and the Telegram API'

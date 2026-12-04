@@ -8,7 +8,7 @@ Uptime monitoring service: scheduled HTTP checks, incidents, Telegram alerts and
 ## Run locally
 
 ```bash
-cp .env.example .env    # set POSTGRES_PASSWORD
+cp .env.example .env    # set POSTGRES_PASSWORD, JWT_SECRET and GRAFANA_ADMIN_PASSWORD
 docker compose up --build
 curl http://localhost:3000/health/live
 ```
@@ -45,6 +45,20 @@ and the host must not resolve to a private, loopback, link-local or reserved add
 
 Telegram alerts need `TELEGRAM_BOT_TOKEN` (create a bot with @BotFather). Without it incidents are
 still recorded, only the messages are skipped.
+
+## Observability
+
+`docker compose up` also starts Prometheus (http://localhost:9090) and Grafana
+(http://localhost:3001, user `admin`, password from `GRAFANA_ADMIN_PASSWORD`) with the
+PingWatch dashboard already provisioned.
+
+- Each process (api, worker, scheduler) serves `/metrics` on port 9100 inside the compose
+  network only; the public API port does not expose it.
+- Main metrics: `http_request_duration_seconds` (by route pattern), `pingwatch_checks_total`,
+  `pingwatch_check_latency_seconds`, `pingwatch_queue_jobs`, `pingwatch_scheduler_lag_seconds`,
+  `pingwatch_open_incidents`, `pingwatch_alerts_total`.
+- Alert rules in `ops/prometheus/alerts.yml`: a process stops exposing metrics, the scheduler
+  runs more than 60 s late, the check queue backs up, failed jobs pile up, Telegram delivery fails.
 
 ## Development
 

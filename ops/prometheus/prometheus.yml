@@ -1,0 +1,12 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  # Every PingWatch process exposes /metrics on port 9100 inside the compose network.
+  - job_name: pingwatch
+    static_configs:
+      - targets: ['api:9100', 'worker:9100', 'scheduler:9100']
