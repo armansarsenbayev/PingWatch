@@ -84,6 +84,7 @@ services:
       DATABASE_URL: postgresql://pingwatch:${POSTGRES_PASSWORD}@postgres:5432/pingwatch
       REDIS_URL: redis://redis:6379
       CHECK_WORKER_CONCURRENCY: ${CHECK_WORKER_CONCURRENCY:-20}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
 
 volumes:
   postgres_data:

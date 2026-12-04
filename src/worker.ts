@@ -4,6 +4,9 @@ import { loadWorkerConfig } from './config.js';
 import { createDb } from './db/client.js';
 import { loggerOptions } from './lib/logger.js';
 import { createRedis } from './lib/redis.js';
+import { createAlertProcessor } from './modules/alerts/processor.js';
+import { ALERTS_QUEUE, createAlertsQueue, type AlertJobData } from './modules/alerts/queue.js';
+import { createTelegramClient } from './modules/alerts/telegram.js';
 import { createHttpChecker } from './modules/checks/http-checker.js';
 import { createCheckProcessor } from './modules/checks/processor.js';
 import { CHECKS_QUEUE, type CheckJobData } from './modules/checks/queue.js';
@@ -17,11 +20,30 @@ const checker = createHttpChecker({
   resolve: systemResolver,
   allowPrivate: config.ALLOW_PRIVATE_TARGETS,
 });
-const processCheck = createCheckProcessor(db, checker);
+const alertsQueue = createAlertsQueue(redis);
+const processCheck = createCheckProcessor(db, checker, alertsQueue);
+const telegram = config.TELEGRAM_BOT_TOKEN
+  ? createTelegramClient({ token: config.TELEGRAM_BOT_TOKEN, apiUrl: config.TELEGRAM_API_URL })
+  : null;
+if (!telegram)
+  log.warn('TELEGRAM_BOT_TOKEN is not set: incidents are recorded, alerts are not sent');
+const processAlert = createAlertProcessor(db, telegram);
 
 const worker = new Worker<CheckJobData>(CHECKS_QUEUE, (job) => processCheck(job.data), {
   connection: redis,
   concurrency: config.CHECK_WORKER_CONCURRENCY,
+});
+
+// Alerts have their own queue: a slow Telegram API never delays the checks.
+const alertWorker = new Worker<AlertJobData>(ALERTS_QUEUE, (job) => processAlert(job.data), {
+  connection: redis,
+  concurrency: 5,
+});
+alertWorker.on('completed', (job, outcome) => {
+  log.info({ jobId: job.id, type: job.data.type, outcome }, 'alert processed');
+});
+alertWorker.on('failed', (job, err) => {
+  log.warn({ err, jobId: job?.id, attempt: job?.attemptsMade }, 'alert delivery failed');
 });
 
 worker.on('completed', (job, result) => {
@@ -35,7 +57,8 @@ worker.on('failed', (job, err) => {
 const shutdown = async (signal: NodeJS.Signals) => {
   log.info({ signal }, 'shutting down');
   try {
-    await worker.close();
+    await Promise.all([worker.close(), alertWorker.close()]);
+    await alertsQueue.close();
     await Promise.all([checker.close(), pool.end(), redis.quit()]);
     process.exit(0);
   } catch (err) {
