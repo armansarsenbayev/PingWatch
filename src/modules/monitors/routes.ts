@@ -10,12 +10,16 @@ import {
   monitorListSchema,
   monitorParamsSchema,
   monitorSchema,
+  statsQuerySchema,
+  statsSchema,
   updateMonitorSchema,
 } from './schemas.js';
+import type { StatsService } from '../stats/service.js';
 import type { MonitorsService } from './service.js';
 
 export interface MonitorRoutesOptions {
   monitorsService: MonitorsService;
+  statsService: StatsService;
 }
 
 export const monitorRoutes: FastifyPluginAsyncZod<MonitorRoutesOptions> = async (app, opts) => {
@@ -82,6 +86,22 @@ export const monitorRoutes: FastifyPluginAsyncZod<MonitorRoutesOptions> = async 
         request.query.limit,
         request.query.before,
       ),
+  );
+
+  app.get(
+    '/monitors/:id/stats',
+    {
+      schema: {
+        ...docs,
+        params: monitorParamsSchema,
+        querystring: statsQuerySchema,
+        response: { 200: statsSchema },
+      },
+    },
+    async (request) => {
+      await service.get(request.user.sub, request.params.id); // 404 unless it is mine
+      return opts.statsService.getStats(request.params.id, request.query.range);
+    },
   );
 
   app.get(

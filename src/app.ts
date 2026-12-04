@@ -21,6 +21,7 @@ import type { ChecksQueue } from './modules/checks/queue.js';
 import { systemResolver, type Resolver } from './modules/checks/ssrf-guard.js';
 import { monitorRoutes } from './modules/monitors/routes.js';
 import { createMonitorsService } from './modules/monitors/service.js';
+import { createStatsService } from './modules/stats/service.js';
 import { healthRoutes, type ReadinessCheck } from './routes/health.js';
 
 export interface AppDeps {
@@ -86,7 +87,11 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     maxPerUser: MAX_MONITORS_PER_USER,
     checksQueue: deps.checksQueue,
   });
-  await app.register(monitorRoutes, { prefix: '/api/v1', monitorsService });
+  await app.register(monitorRoutes, {
+    prefix: '/api/v1',
+    monitorsService,
+    statsService: createStatsService(deps.db),
+  });
   await app.register(alertRoutes, {
     prefix: '/api/v1',
     db: deps.db,

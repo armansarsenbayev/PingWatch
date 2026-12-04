@@ -39,6 +39,10 @@ and the host must not resolve to a private, loopback, link-local or reserved add
 3. **3 failures in a row open an incident, 2 successes in a row resolve it.** Each change queues
    an alert job; the worker sends it to Telegram with up to 5 retries and exponential backoff.
 
+4. Every 5 minutes a BullMQ job scheduler rolls raw checks up into `check_stats_hourly`
+   (counts, failures, p50 and p95 latency with `percentile_cont`). Raw checks are deleted after
+   7 days; hourly stats keep 30 days of history at a fraction of the size.
+
 Telegram alerts need `TELEGRAM_BOT_TOKEN` (create a bot with @BotFather). Without it incidents are
 still recorded, only the messages are skipped.
 

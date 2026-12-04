@@ -83,6 +83,32 @@ export const incidentListSchema = z.object({
   ),
 });
 
+export const statsQuerySchema = z.object({
+  range: z.enum(['24h', '7d', '30d']).default('24h'),
+});
+
+const nullablePercent = z.number().nullable();
+
+export const statsSchema = z.object({
+  range: z.enum(['24h', '7d', '30d']),
+  uptimePercent: z.object({
+    '24h': nullablePercent,
+    '7d': nullablePercent,
+    '30d': nullablePercent,
+  }),
+  latencyMs24h: z.object({ p50: z.number().nullable(), p95: z.number().nullable() }),
+  hourly: z.array(
+    z.object({
+      hour: z.iso.datetime({ offset: true }),
+      total: z.number(),
+      failures: z.number(),
+      uptimePercent: nullablePercent,
+      p50Ms: z.number().nullable(),
+      p95Ms: z.number().nullable(),
+    }),
+  ),
+});
+
 export const manualCheckSchema = z.object({ jobId: z.string() });
 
 export type CreateMonitorInput = z.infer<typeof createMonitorSchema>;

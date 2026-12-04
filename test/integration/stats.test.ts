@@ -5,6 +5,7 @@ import {
   createMaintenanceQueue,
   registerMaintenanceSchedules,
 } from '../../src/modules/stats/maintenance.js';
+import { createStatsService } from '../../src/modules/stats/service.js';
 import { createTestApp, resetState, type TestContext } from '../helpers.js';
 
 const HOUR = 3600 * 1000;
@@ -92,6 +93,29 @@ describe('stats', () => {
     expect(await ctx.db.select().from(checkStatsHourly)).toHaveLength(2);
   });
 
+  it('computes uptime for 24h, 7d and 30d windows', async () => {
+    await ctx.db.insert(checkStatsHourly).values([
+      // within 24 h: 100 checks, 1 failure
+      { monitorId, hour: at('2026-11-23T12:00:00Z'), total: 100, failures: 1 },
+      // 3 days ago: 100 checks, 9 failures (counts for 7d and 30d)
+      { monitorId, hour: at('2026-11-20T12:00:00Z'), total: 100, failures: 9 },
+      // 20 days ago: 200 checks, 0 failures (counts only for 30d)
+      { monitorId, hour: at('2026-11-03T12:00:00Z'), total: 200, failures: 0 },
+    ]);
+    const stats = await createStatsService(ctx.db).getStats(monitorId, '7d', now);
+    expect(stats.uptimePercent).toEqual({ '24h': 99, '7d': 95, '30d': 97.5 });
+    expect(stats.hourly.map((h) => h.hour)).toEqual([
+      '2026-11-20T12:00:00.000Z',
+      '2026-11-23T12:00:00.000Z',
+    ]);
+  });
+
+  it('returns null uptime when there is no data yet', async () => {
+    const stats = await createStatsService(ctx.db).getStats(monitorId, '24h', now);
+    expect(stats.uptimePercent).toEqual({ '24h': null, '7d': null, '30d': null });
+    expect(stats.latencyMs24h).toEqual({ p50: null, p95: null });
+  });
+
   it('registers each maintenance schedule once, even when called twice', async () => {
     const queue = createMaintenanceQueue(ctx.redis);
     await registerMaintenanceSchedules(queue);
@@ -99,5 +123,48 @@ describe('stats', () => {
     const schedulers = await queue.getJobSchedulers();
     expect(schedulers.map((s) => s.key).sort()).toEqual(['aggregate-hourly', 'delete-old-checks']);
     await queue.close();
+  });
+
+  it('serves stats only to the owner', async () => {
+    const register = (email: string) =>
+      ctx.app
+        .inject({
+          method: 'POST',
+          url: '/api/v1/auth/register',
+          payload: { email, password: 'correct-horse-battery' },
+        })
+        .then(() =>
+          ctx.app.inject({
+            method: 'POST',
+            url: '/api/v1/auth/login',
+            payload: { email, password: 'correct-horse-battery' },
+          }),
+        )
+        .then((r) => r.json<{ accessToken: string }>().accessToken);
+
+    const owner = await register('me@example.com');
+    const other = await register('other@example.com');
+    const created = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/v1/monitors',
+      headers: { authorization: `Bearer ${owner}` },
+      payload: { name: 'Mine', url: 'https://example.com' },
+    });
+    const id = created.json<{ id: string }>().id;
+
+    const mine = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/v1/monitors/${id}/stats?range=30d`,
+      headers: { authorization: `Bearer ${owner}` },
+    });
+    expect(mine.statusCode).toBe(200);
+    expect(mine.json()).toMatchObject({ range: '30d', hourly: [] });
+
+    const theirs = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/v1/monitors/${id}/stats`,
+      headers: { authorization: `Bearer ${other}` },
+    });
+    expect(theirs.statusCode).toBe(404);
   });
 });
