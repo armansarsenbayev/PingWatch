@@ -1,12 +1,15 @@
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../../src/app.js';
+import { incidents, monitors, users } from '../../src/db/schema.js';
 import {
   createApiMetrics,
   createRegistry,
+  createSchedulerMetrics,
   createWorkerMetrics,
   startMetricsServer,
 } from '../../src/lib/metrics.js';
+import { createSchedulerCollectors } from '../../src/modules/stats/collectors.js';
 import {
   createTestApp,
   fakeResolver,
@@ -58,6 +61,36 @@ describe('metrics', () => {
       ]),
     );
     expect(await registry.metrics()).not.toContain('00000000-0000-4000-8000-000000000000');
+  });
+
+  it('exposes scheduler lag, open incidents and queue depth on scrape', async () => {
+    const [user] = await ctx.db
+      .insert(users)
+      .values({ email: 'owner@example.com', passwordHash: 'x' })
+      .returning();
+    const [overdue] = await ctx.db
+      .insert(monitors)
+      .values({
+        userId: user!.id,
+        name: 'late',
+        url: 'https://example.com',
+        nextCheckAt: new Date(Date.now() - 90_000),
+      })
+      .returning();
+    await ctx.db.insert(incidents).values({ monitorId: overdue!.id });
+    await ctx.checksQueue.add('check', { monitorId: overdue!.id, scheduledFor: '' });
+
+    const registry = createRegistry('scheduler');
+    createSchedulerMetrics(registry, createSchedulerCollectors(ctx.db, [ctx.checksQueue]));
+    const text = await registry.metrics();
+
+    expect(text).toContain('pingwatch_open_incidents{process="scheduler"} 1');
+    expect(text).toContain(
+      'pingwatch_queue_jobs{queue="checks",state="waiting",process="scheduler"} 1',
+    );
+    const lag = Number(/pingwatch_scheduler_lag_seconds\{[^}]*\} ([\d.]+)/.exec(text)?.[1]);
+    expect(lag).toBeGreaterThanOrEqual(89);
+    expect(lag).toBeLessThan(120);
   });
 
   it('serves /metrics on its own port and nothing else', async () => {
