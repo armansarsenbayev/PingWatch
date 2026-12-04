@@ -8,6 +8,12 @@ const BaseSchema = z.object({
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
   // Never enable in production: lets monitors call localhost and private networks.
   ALLOW_PRIVATE_TARGETS: z.stringbool().default(false),
+  // Alerts are disabled when the bot token is not set.
+  TELEGRAM_BOT_TOKEN: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.string().min(1).optional(),
+  ),
+  TELEGRAM_API_URL: z.url().default('https://api.telegram.org'),
 });
 
 const ApiSchema = BaseSchema.extend({

@@ -42,3 +42,15 @@ describe('loadWorkerConfig', () => {
     expect(config).toMatchObject({ CHECK_WORKER_CONCURRENCY: 20, SCHEDULER_TICK_MS: 5000 });
   });
 });
+
+describe('telegram settings', () => {
+  it('treats an empty TELEGRAM_BOT_TOKEN as not set', async () => {
+    const { loadWorkerConfig } = await import('../../src/config.js');
+    const config = loadWorkerConfig({
+      DATABASE_URL: 'postgresql://user:pass@localhost:5432/pingwatch',
+      REDIS_URL: 'redis://localhost:6379',
+      TELEGRAM_BOT_TOKEN: '',
+    });
+    expect(config.TELEGRAM_BOT_TOKEN).toBeUndefined();
+  });
+});
