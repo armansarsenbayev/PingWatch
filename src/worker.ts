@@ -3,11 +3,12 @@ import { pino } from 'pino';
 import { loadWorkerConfig } from './config.js';
 import { createDb } from './db/client.js';
 import { loggerOptions } from './lib/logger.js';
+import { createRegistry, createWorkerMetrics, startMetricsServer } from './lib/metrics.js';
 import { createRedis } from './lib/redis.js';
-import { createAlertProcessor } from './modules/alerts/processor.js';
+import { createAlertProcessor, type AlertOutcome } from './modules/alerts/processor.js';
 import { ALERTS_QUEUE, createAlertsQueue, type AlertJobData } from './modules/alerts/queue.js';
 import { createTelegramClient } from './modules/alerts/telegram.js';
-import { createHttpChecker } from './modules/checks/http-checker.js';
+import { createHttpChecker, type CheckResult } from './modules/checks/http-checker.js';
 import { createCheckProcessor } from './modules/checks/processor.js';
 import { CHECKS_QUEUE, type CheckJobData } from './modules/checks/queue.js';
 import { systemResolver } from './modules/checks/ssrf-guard.js';
@@ -19,6 +20,9 @@ import {
 
 const config = loadWorkerConfig();
 const log = pino(loggerOptions(config)).child({ process: 'worker' });
+const registry = createRegistry('worker');
+const metrics = createWorkerMetrics(registry);
+const metricsServer = startMetricsServer(registry, config.METRICS_PORT);
 const { db, pool } = createDb(config.DATABASE_URL);
 const redis = createRedis(config.REDIS_URL);
 const checker = createHttpChecker({
@@ -34,20 +38,30 @@ if (!telegram)
   log.warn('TELEGRAM_BOT_TOKEN is not set: incidents are recorded, alerts are not sent');
 const processAlert = createAlertProcessor(db, telegram);
 
-const worker = new Worker<CheckJobData>(CHECKS_QUEUE, (job) => processCheck(job.data), {
-  connection: redis,
-  concurrency: config.CHECK_WORKER_CONCURRENCY,
-});
+const worker = new Worker<CheckJobData, CheckResult | null>(
+  CHECKS_QUEUE,
+  (job) => processCheck(job.data),
+  {
+    connection: redis,
+    concurrency: config.CHECK_WORKER_CONCURRENCY,
+  },
+);
 
 // Alerts have their own queue: a slow Telegram API never delays the checks.
-const alertWorker = new Worker<AlertJobData>(ALERTS_QUEUE, (job) => processAlert(job.data), {
-  connection: redis,
-  concurrency: 5,
-});
+const alertWorker = new Worker<AlertJobData, AlertOutcome>(
+  ALERTS_QUEUE,
+  (job) => processAlert(job.data),
+  {
+    connection: redis,
+    concurrency: 5,
+  },
+);
 alertWorker.on('completed', (job, outcome) => {
+  metrics.alerts.inc({ result: outcome });
   log.info({ jobId: job.id, type: job.data.type, outcome }, 'alert processed');
 });
 alertWorker.on('failed', (job, err) => {
+  metrics.alerts.inc({ result: 'failed' });
   log.warn({ err, jobId: job?.id, attempt: job?.attemptsMade }, 'alert delivery failed');
 });
 
@@ -66,7 +80,10 @@ maintenanceWorker.on('failed', (job, err) => {
 });
 
 worker.on('completed', (job, result) => {
-  if (result) log.debug({ jobId: job.id, monitorId: job.data.monitorId, result }, 'check done');
+  if (!result) return;
+  metrics.checks.inc({ result: result.isUp ? 'up' : 'down' });
+  if (result.latencyMs !== null) metrics.checkLatency.observe(result.latencyMs / 1000);
+  log.debug({ jobId: job.id, monitorId: job.data.monitorId, result }, 'check done');
 });
 worker.on('failed', (job, err) => {
   log.error({ err, jobId: job?.id, monitorId: job?.data.monitorId }, 'check job failed');
@@ -78,6 +95,7 @@ const shutdown = async (signal: NodeJS.Signals) => {
   try {
     await Promise.all([worker.close(), alertWorker.close(), maintenanceWorker.close()]);
     await alertsQueue.close();
+    metricsServer.close();
     await Promise.all([checker.close(), pool.end(), redis.quit()]);
     process.exit(0);
   } catch (err) {
