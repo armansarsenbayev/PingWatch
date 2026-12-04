@@ -29,6 +29,13 @@
       "when": 1795432351819,
       "tag": "0003_incidents",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795433136898,
+      "tag": "0004_check_stats_hourly",
+      "breakpoints": true
     }
   ]
 }

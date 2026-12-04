@@ -6,6 +6,7 @@ import {
   integer,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -97,6 +98,25 @@ export const checks = pgTable(
 );
 
 /**
+ * Hourly roll-up of checks. Raw checks are deleted after 7 days; this table keeps
+ * 30 days of uptime and latency history at a fraction of the size.
+ */
+export const checkStatsHourly = pgTable(
+  'check_stats_hourly',
+  {
+    monitorId: uuid('monitor_id')
+      .notNull()
+      .references(() => monitors.id, { onDelete: 'cascade' }),
+    hour: timestamp('hour', { withTimezone: true }).notNull(),
+    total: integer('total').notNull(),
+    failures: integer('failures').notNull(),
+    p50Ms: integer('p50_ms'),
+    p95Ms: integer('p95_ms'),
+  },
+  (t) => [primaryKey({ columns: [t.monitorId, t.hour] })],
+);
+
+/**
  * A period when a monitor was down. resolved_at is NULL while it is still open;
  * the partial unique index guarantees at most one open incident per monitor.
  */
@@ -124,3 +144,4 @@ export type RefreshToken = typeof refreshTokens.$inferSelect;
 export type Monitor = typeof monitors.$inferSelect;
 export type Check = typeof checks.$inferSelect;
 export type Incident = typeof incidents.$inferSelect;
+export type CheckStatsHourly = typeof checkStatsHourly.$inferSelect;

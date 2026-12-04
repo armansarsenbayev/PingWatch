@@ -79,7 +79,7 @@ export async function createTestApp(
 /** Empties every table and the rate limit counters between tests. */
 export async function resetState(ctx: TestContext): Promise<void> {
   await ctx.pool.query(
-    'TRUNCATE users, refresh_tokens, monitors, checks, incidents RESTART IDENTITY CASCADE',
+    'TRUNCATE users, refresh_tokens, monitors, checks, incidents, check_stats_hourly RESTART IDENTITY CASCADE',
   );
   await ctx.redis.flushdb();
 }
