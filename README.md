@@ -60,6 +60,22 @@ PingWatch dashboard already provisioned.
 - Alert rules in `ops/prometheus/alerts.yml`: a process stops exposing metrics, the scheduler
   runs more than 60 s late, the check queue backs up, failed jobs pile up, Telegram delivery fails.
 
+## CI/CD
+
+Every push and pull request runs `.github/workflows/ci.yml`:
+
+| Job                      | What it checks                                                                                                     |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| Lint and typecheck       | ESLint, Prettier, `tsc --noEmit`                                                                                   |
+| Tests and coverage       | Unit and integration tests on real Postgres and Redis (Testcontainers), coverage thresholds, report as an artifact |
+| Secrets and dependencies | gitleaks over the full git history, `npm audit` on production dependencies                                         |
+| Build and scan image     | Docker build, Trivy fails the run on fixable HIGH or CRITICAL issues                                               |
+| Publish                  | Only on `main`: pushes `ghcr.io/armansarsenbayev/pingwatch:<sha>` and `:latest`                                    |
+
+A tag like `v1.2.3` runs `release.yml`: versioned image tags (`1.2.3`, `1.2`, `1`) and a GitHub
+Release with generated notes. Actions are pinned to commit SHAs; Dependabot updates npm, Docker
+and Actions weekly.
+
 ## Development
 
 ```bash
