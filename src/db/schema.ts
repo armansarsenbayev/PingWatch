@@ -139,9 +139,36 @@ export const incidents = pgTable(
   ],
 );
 
+export const statusPages = pgTable('status_pages', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  slug: text('slug').notNull().unique(),
+  title: text('title').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Which monitors a status page shows, and in which order. */
+export const statusPageMonitors = pgTable(
+  'status_page_monitors',
+  {
+    statusPageId: uuid('status_page_id')
+      .notNull()
+      .references(() => statusPages.id, { onDelete: 'cascade' }),
+    monitorId: uuid('monitor_id')
+      .notNull()
+      .references(() => monitors.id, { onDelete: 'cascade' }),
+    position: integer('position').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.statusPageId, t.monitorId] })],
+);
+
 export type User = typeof users.$inferSelect;
 export type RefreshToken = typeof refreshTokens.$inferSelect;
 export type Monitor = typeof monitors.$inferSelect;
 export type Check = typeof checks.$inferSelect;
 export type Incident = typeof incidents.$inferSelect;
 export type CheckStatsHourly = typeof checkStatsHourly.$inferSelect;
+export type StatusPage = typeof statusPages.$inferSelect;
