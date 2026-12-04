@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ---- deps: all dependencies, cached while package files do not change
-FROM node:24-alpine AS deps
+FROM node:26-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -13,13 +13,13 @@ COPY src ./src
 RUN npm run build
 
 # ---- prod-deps: production dependencies only (argon2 is a native module, built for this base)
-FROM node:24-alpine AS prod-deps
+FROM node:26-alpine AS prod-deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
 # ---- runtime: no npm, no compilers, no dev dependencies
-FROM node:24-alpine AS runtime
+FROM node:26-alpine AS runtime
 ENV NODE_ENV=production
 # The app runs with `node`; npm and its own dependencies are only attack surface here.
 RUN apk upgrade --no-cache \
