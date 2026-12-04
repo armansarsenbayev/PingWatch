@@ -1,6 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { checkStatsHourly, checks, monitors, users } from '../../src/db/schema.js';
 import { aggregateHourlyStats, deleteOldChecks } from '../../src/modules/stats/aggregate.js';
+import {
+  createMaintenanceQueue,
+  registerMaintenanceSchedules,
+} from '../../src/modules/stats/maintenance.js';
 import { createTestApp, resetState, type TestContext } from '../helpers.js';
 
 const HOUR = 3600 * 1000;
@@ -86,5 +90,14 @@ describe('stats', () => {
     expect(await deleteOldChecks(ctx.db, now)).toBe(1);
     expect(await ctx.db.select().from(checks)).toHaveLength(1);
     expect(await ctx.db.select().from(checkStatsHourly)).toHaveLength(2);
+  });
+
+  it('registers each maintenance schedule once, even when called twice', async () => {
+    const queue = createMaintenanceQueue(ctx.redis);
+    await registerMaintenanceSchedules(queue);
+    await registerMaintenanceSchedules(queue);
+    const schedulers = await queue.getJobSchedulers();
+    expect(schedulers.map((s) => s.key).sort()).toEqual(['aggregate-hourly', 'delete-old-checks']);
+    await queue.close();
   });
 });

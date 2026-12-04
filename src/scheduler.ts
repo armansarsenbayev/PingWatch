@@ -5,6 +5,10 @@ import { loggerOptions } from './lib/logger.js';
 import { createRedis } from './lib/redis.js';
 import { createChecksQueue } from './modules/checks/queue.js';
 import { createScheduler } from './modules/checks/scheduler.js';
+import {
+  createMaintenanceQueue,
+  registerMaintenanceSchedules,
+} from './modules/stats/maintenance.js';
 
 const config = loadWorkerConfig();
 const log = pino(loggerOptions(config)).child({ process: 'scheduler' });
@@ -12,6 +16,8 @@ const { db, pool } = createDb(config.DATABASE_URL);
 const redis = createRedis(config.REDIS_URL);
 const queue = createChecksQueue(redis);
 const scheduler = createScheduler(db, queue, { log });
+const maintenanceQueue = createMaintenanceQueue(redis);
+await registerMaintenanceSchedules(maintenanceQueue);
 
 scheduler.start(config.SCHEDULER_TICK_MS);
 log.info({ tickMs: config.SCHEDULER_TICK_MS }, 'scheduler started');
@@ -20,7 +26,7 @@ const shutdown = async (signal: NodeJS.Signals) => {
   log.info({ signal }, 'shutting down');
   try {
     await scheduler.stop();
-    await queue.close();
+    await Promise.all([queue.close(), maintenanceQueue.close()]);
     await Promise.all([pool.end(), redis.quit()]);
     process.exit(0);
   } catch (err) {

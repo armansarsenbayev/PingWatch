@@ -11,6 +11,11 @@ import { createHttpChecker } from './modules/checks/http-checker.js';
 import { createCheckProcessor } from './modules/checks/processor.js';
 import { CHECKS_QUEUE, type CheckJobData } from './modules/checks/queue.js';
 import { systemResolver } from './modules/checks/ssrf-guard.js';
+import {
+  createMaintenanceProcessor,
+  MAINTENANCE_QUEUE,
+  type MaintenanceJobName,
+} from './modules/stats/maintenance.js';
 
 const config = loadWorkerConfig();
 const log = pino(loggerOptions(config)).child({ process: 'worker' });
@@ -46,6 +51,20 @@ alertWorker.on('failed', (job, err) => {
   log.warn({ err, jobId: job?.id, attempt: job?.attemptsMade }, 'alert delivery failed');
 });
 
+// Periodic jobs: hourly roll-up every 5 minutes and deletion of old raw checks once a day.
+const processMaintenance = createMaintenanceProcessor(db);
+const maintenanceWorker = new Worker<Record<string, never>, number, MaintenanceJobName>(
+  MAINTENANCE_QUEUE,
+  (job) => processMaintenance(job.name),
+  { connection: redis, concurrency: 1 },
+);
+maintenanceWorker.on('completed', (job, rows) => {
+  log.info({ job: job.name, rows }, 'maintenance job done');
+});
+maintenanceWorker.on('failed', (job, err) => {
+  log.error({ err, job: job?.name }, 'maintenance job failed');
+});
+
 worker.on('completed', (job, result) => {
   if (result) log.debug({ jobId: job.id, monitorId: job.data.monitorId, result }, 'check done');
 });
@@ -57,7 +76,7 @@ worker.on('failed', (job, err) => {
 const shutdown = async (signal: NodeJS.Signals) => {
   log.info({ signal }, 'shutting down');
   try {
-    await Promise.all([worker.close(), alertWorker.close()]);
+    await Promise.all([worker.close(), alertWorker.close(), maintenanceWorker.close()]);
     await alertsQueue.close();
     await Promise.all([checker.close(), pool.end(), redis.quit()]);
     process.exit(0);
