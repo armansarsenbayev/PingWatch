@@ -17,12 +17,16 @@ export function createScheduler(db: Db, queue: ChecksQueue, options: SchedulerOp
    * FOR UPDATE SKIP LOCKED lets several schedulers run at once: rows locked by one
    * transaction are skipped by the others, so no monitor is picked twice.
    */
-  async function tick(now: Date = new Date()): Promise<number> {
+  async function tick(now?: Date): Promise<number> {
+    // The database clock is the single source of time. Node's Date has millisecond precision
+    // while Postgres keeps microseconds, and several scheduler hosts would each have their own
+    // slightly different clock. `now` is only passed in by tests.
+    const current = now ? sql`${now.toISOString()}::timestamptz` : sql`now()`;
     return db.transaction(async (tx) => {
       const due = await tx
         .select({ id: monitors.id, nextCheckAt: monitors.nextCheckAt })
         .from(monitors)
-        .where(and(eq(monitors.isPaused, false), lte(monitors.nextCheckAt, now)))
+        .where(and(eq(monitors.isPaused, false), lte(monitors.nextCheckAt, current)))
         .orderBy(asc(monitors.nextCheckAt))
         .limit(batchSize)
         .for('update', { skipLocked: true });
@@ -41,7 +45,7 @@ export function createScheduler(db: Db, queue: ChecksQueue, options: SchedulerOp
       await tx
         .update(monitors)
         .set({
-          nextCheckAt: sql`${now.toISOString()}::timestamptz + make_interval(secs => ${monitors.intervalSec})`,
+          nextCheckAt: sql`${current} + make_interval(secs => ${monitors.intervalSec})`,
         })
         .where(
           inArray(
