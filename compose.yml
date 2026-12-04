@@ -57,6 +57,12 @@ services:
   scheduler:
     build: .
     command: ['node', 'dist/scheduler.js']
+    # The image healthcheck probes the API port; this process only serves metrics.
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:9100/metrics > /dev/null || exit 1']
+      interval: 15s
+      timeout: 3s
+      retries: 3
     restart: unless-stopped
     depends_on:
       migrate:
@@ -72,6 +78,12 @@ services:
   worker:
     build: .
     command: ['node', 'dist/worker.js']
+    # The image healthcheck probes the API port; this process only serves metrics.
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:9100/metrics > /dev/null || exit 1']
+      interval: 15s
+      timeout: 3s
+      retries: 3
     restart: unless-stopped
     stop_grace_period: 40s # let running checks finish (max timeout is 30 s)
     depends_on:
